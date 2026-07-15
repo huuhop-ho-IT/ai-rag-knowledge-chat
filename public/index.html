@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Support Gateway — Demo</title>
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0c1220;
+      --panel: #121a2b;
+      --panel-2: #1a2438;
+      --border: #243049;
+      --text: #e8eef8;
+      --muted: #8b9bb4;
+      --accent: #2dd4bf;
+      --accent-dim: #14b8a6;
+      --user: #1e3a5f;
+      --assistant: #1a2438;
+      --danger: #f87171;
+      --ok: #34d399;
+    }
+
+    body {
+      font-family: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: grid;
+      grid-template-columns: 300px 1fr;
+      grid-template-rows: 56px 1fr;
+    }
+
+    header {
+      grid-column: 1 / -1;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 20px;
+      gap: 12px;
+    }
+    header h1 { font-size: 15px; font-weight: 600; letter-spacing: .3px; }
+    header h1 span { color: var(--accent); }
+    .header-links { display: flex; gap: 10px; font-size: 12px; }
+    .header-links a {
+      color: var(--muted);
+      text-decoration: none;
+      border: 1px solid var(--border);
+      padding: 5px 10px;
+      border-radius: 6px;
+    }
+    .header-links a:hover { color: var(--text); border-color: var(--accent); }
+
+    aside {
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      overflow-y: auto;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    h3 {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      color: var(--muted);
+      margin-bottom: 10px;
+    }
+
+    .field { margin-bottom: 10px; }
+    .field label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+    .field input, .field textarea, .field select {
+      width: 100%;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      color: var(--text);
+      font-size: 13px;
+      outline: none;
+      font-family: inherit;
+    }
+    .field input:focus, .field textarea:focus { border-color: var(--accent); }
+    .field textarea { min-height: 90px; resize: vertical; }
+
+    button {
+      border: none;
+      border-radius: 6px;
+      padding: 8px 12px;
+      font-size: 13px;
+      font-weight: 500;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    button:disabled { opacity: .45; cursor: default; }
+    .btn-primary { background: var(--accent); color: #042f2e; width: 100%; }
+    .btn-primary:hover:not(:disabled) { background: var(--accent-dim); }
+    .btn-ghost {
+      background: var(--panel-2);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      width: 100%;
+    }
+    .btn-ghost:hover:not(:disabled) { color: var(--text); }
+
+    .status-line {
+      font-size: 12px;
+      color: var(--muted);
+      line-height: 1.5;
+      word-break: break-all;
+    }
+    .status-line strong { color: var(--text); font-weight: 500; }
+    .dot {
+      display: inline-block;
+      width: 8px; height: 8px;
+      border-radius: 50%;
+      background: var(--danger);
+      margin-right: 6px;
+    }
+    .dot.on { background: var(--ok); }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .metric {
+      background: var(--panel-2);
+      border-radius: 8px;
+      padding: 10px;
+      text-align: center;
+    }
+    .metric .v { font-size: 18px; font-weight: 700; color: var(--accent); }
+    .metric .l { font-size: 10px; color: var(--muted); margin-top: 2px; text-transform: uppercase; }
+
+    main {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      overflow: hidden;
+    }
+
+    .chat-header {
+      padding: 12px 20px;
+      border-bottom: 1px solid var(--border);
+      background: var(--panel);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      font-size: 13px;
+    }
+    .chat-header .hint { color: var(--muted); font-size: 12px; }
+
+    #messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .msg { max-width: 75%; display: flex; flex-direction: column; gap: 4px; animation: fade .15s ease; }
+    .msg.user { align-self: flex-end; align-items: flex-end; }
+    .msg.assistant { align-self: flex-start; }
+    .msg.system { align-self: center; max-width: 90%; }
+    @keyframes fade { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+    .bubble {
+      padding: 10px 14px;
+      border-radius: 14px;
+      font-size: 14px;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .msg.user .bubble { background: var(--user); border-bottom-right-radius: 4px; }
+    .msg.assistant .bubble { background: var(--assistant); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
+    .msg.system .bubble {
+      background: transparent;
+      border: 1px dashed var(--border);
+      color: var(--muted);
+      font-size: 12px;
+      text-align: center;
+      border-radius: 8px;
+    }
+    .meta { font-size: 11px; color: var(--muted); }
+
+    .input-bar {
+      padding: 14px 20px;
+      border-top: 1px solid var(--border);
+      background: var(--panel);
+      display: flex;
+      gap: 10px;
+    }
+    #msgInput {
+      flex: 1;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      padding: 11px 18px;
+      color: var(--text);
+      font-size: 14px;
+      outline: none;
+      font-family: inherit;
+    }
+    #msgInput:focus { border-color: var(--accent); }
+    #msgInput:disabled { opacity: .45; }
+    #sendBtn { border-radius: 24px; padding: 11px 20px; width: auto; }
+
+    @media (max-width: 860px) {
+      body { grid-template-columns: 1fr; grid-template-rows: 56px auto 1fr; }
+      aside { border-right: none; border-bottom: 1px solid var(--border); max-height: 40vh; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1><span>AI Support Gateway</span> — RAG demo</h1>
+    <div class="header-links">
+      <a href="/api/docs" target="_blank">Swagger</a>
+      <a href="https://github.com/huuhop-ho-IT" target="_blank">GitHub</a>
+    </div>
+  </header>
+
+  <aside>
+    <section>
+      <h3>Session</h3>
+      <div class="field">
+        <label>User ID</label>
+        <input id="userId" value="recruiter-demo" />
+      </div>
+      <button class="btn-primary" id="startBtn" onclick="startSession()">Start chat session</button>
+      <p class="status-line" style="margin-top:10px">
+        <span class="dot" id="wsDot"></span>
+        <span id="wsStatus">Not connected</span><br/>
+        Conversation: <strong id="convLabel">—</strong>
+      </p>
+    </section>
+
+    <section>
+      <h3>Ingest knowledge</h3>
+      <div class="field">
+        <label>Title</label>
+        <input id="docTitle" value="Refund Policy" />
+      </div>
+      <div class="field">
+        <label>Content</label>
+        <textarea id="docContent">Our refund policy allows customers to request a full refund within 30 days of purchase. Refunds are processed within 5-7 business days back to the original payment method. Digital goods already downloaded are not eligible unless defective. Contact support@example.com with your order ID.</textarea>
+      </div>
+      <button class="btn-ghost" onclick="ingestDoc()">Ingest document</button>
+      <p class="status-line" id="docStatus" style="margin-top:8px"></p>
+    </section>
+
+    <section>
+      <h3>Live stats</h3>
+      <div class="metrics">
+        <div class="metric"><div class="v" id="mMsgs">—</div><div class="l">Messages</div></div>
+        <div class="metric"><div class="v" id="mTokens">—</div><div class="l">Tokens</div></div>
+        <div class="metric"><div class="v" id="mLatency">—</div><div class="l">Avg ms</div></div>
+        <div class="metric"><div class="v" id="mCache">—</div><div class="l">Cache hit</div></div>
+      </div>
+      <button class="btn-ghost" style="margin-top:10px" onclick="refreshStats()">Refresh stats</button>
+    </section>
+  </aside>
+
+  <main>
+    <div class="chat-header">
+      <div>
+        <strong>Support chat</strong>
+        <div class="hint">Answers stream token-by-token over WebSocket after RAG retrieval</div>
+      </div>
+      <button class="btn-ghost" style="width:auto" onclick="clearChat()">Clear</button>
+    </div>
+
+    <div id="messages">
+      <div class="msg system">
+        <div class="bubble">
+          Click <b>Start chat session</b> — the app creates a conversationId for you automatically.
+          Optionally ingest a document first, then ask about it (e.g. refund policy).
+        </div>
+      </div>
+    </div>
+
+    <div class="input-bar">
+      <input id="msgInput" placeholder="Ask something…" disabled onkeydown="onKey(event)" />
+      <button id="sendBtn" class="btn-primary" onclick="sendMsg()" disabled>Send</button>
+    </div>
+  </main>
+
+  <script>
+    const API = window.location.origin;
+    let conversationId = null;
+    let socket = null;
+    let streamingEl = null;
+    let busy = false;
+
+    async function startSession() {
+      const userId = document.getElementById('userId').value.trim() || 'recruiter-demo';
+      setWsStatus(false, 'Creating conversation…');
+      try {
+        const res = await fetch(API + '/conversations', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ userId, channel: 'websocket' }),
+        });
+        if (!res.ok) throw new Error(await res.text());
+        const data = await res.json();
+        conversationId = data.id;
+        document.getElementById('convLabel').textContent = conversationId;
+        connectSocket();
+        enableInput();
+        sysMsg('Session ready. Ask anything about the ingested knowledge base.');
+        refreshStats();
+      } catch (err) {
+        setWsStatus(false, 'Failed: ' + err.message);
+        sysMsg('Could not start session — is the API running and Postgres/Redis up?');
+      }
+    }
+
+    function connectSocket() {
+      if (socket) { socket.disconnect(); socket = null; }
+      socket = io(API + '/chat', { transports: ['websocket'] });
+
+      socket.on('connect', () => setWsStatus(true, 'WebSocket connected'));
+      socket.on('disconnect', () => setWsStatus(false, 'WebSocket disconnected'));
+      socket.on('connect_error', (err) => setWsStatus(false, 'WS error: ' + err.message));
+
+      socket.on('token', ({ token }) => {
+        if (!streamingEl) {
+          streamingEl = addBubble('assistant', '');
+        }
+        streamingEl.querySelector('.bubble').textContent += token;
+        scrollBottom();
+      });
+
+      socket.on('done', (payload) => {
+        busy = false;
+        if (streamingEl) {
+          const meta = document.createElement('div');
+          meta.className = 'meta';
+          meta.textContent =
+            (payload.cacheHit ? 'cache hit · ' : '') +
+            (payload.tokensUsed ?? 0) + ' tokens · ' +
+            (payload.latencyMs ?? 0) + 'ms · ' +
+            (payload.retrievedChunkIds?.length ?? 0) + ' chunk(s)';
+          streamingEl.appendChild(meta);
+          streamingEl = null;
+        }
+        document.getElementById('sendBtn').disabled = false;
+        document.getElementById('msgInput').disabled = false;
+        refreshStats();
+      });
+
+      socket.on('error', (err) => {
+        busy = false;
+        streamingEl = null;
+        document.getElementById('sendBtn').disabled = false;
+        document.getElementById('msgInput').disabled = false;
+        sysMsg('Error: ' + (err.message || JSON.stringify(err)));
+      });
+    }
+
+    function sendMsg() {
+      if (busy || !socket || !conversationId) return;
+      const input = document.getElementById('msgInput');
+      const content = input.value.trim();
+      if (!content) return;
+      busy = true;
+      input.value = '';
+      document.getElementById('sendBtn').disabled = true;
+      document.getElementById('msgInput').disabled = true;
+      addBubble('user', content);
+      streamingEl = null;
+      socket.emit('sendMessage', { conversationId, content });
+    }
+
+    async function ingestDoc() {
+      const title = document.getElementById('docTitle').value.trim();
+      const content = document.getElementById('docContent').value.trim();
+      const status = document.getElementById('docStatus');
+      status.textContent = 'Ingesting…';
+      try {
+        const res = await fetch(API + '/documents', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title, content }),
+        });
+        if (!res.ok) throw new Error(await res.text());
+        const data = await res.json();
+        status.textContent = 'Queued: ' + data.id.slice(0, 8) + '… polling…';
+        await waitReady(data.id, status);
+      } catch (err) {
+        status.textContent = 'Failed: ' + err.message;
+      }
+    }
+
+    async function waitReady(id, statusEl) {
+      for (let i = 0; i < 20; i++) {
+        await sleep(400);
+        const res = await fetch(API + '/documents/' + id);
+        const doc = await res.json();
+        if (doc.status === 'ready') {
+          statusEl.textContent = 'Ready · ' + (doc.chunkCount ?? '?') + ' chunk(s)';
+          sysMsg('Knowledge document ready: “' + doc.title + '”. You can ask about it now.');
+          return;
+        }
+        if (doc.status === 'failed') {
+          statusEl.textContent = 'Failed embedding';
+          return;
+        }
+        statusEl.textContent = 'Status: ' + doc.status + '…';
+      }
+      statusEl.textContent = 'Still processing — refresh later via GET /documents/' + id;
+    }
+
+    async function refreshStats() {
+      try {
+        const res = await fetch(API + '/analytics/summary');
+        const d = await res.json();
+        document.getElementById('mMsgs').textContent = d.totalMessages ?? 0;
+        document.getElementById('mTokens').textContent = d.totalTokensUsed ?? 0;
+        document.getElementById('mLatency').textContent = d.averageLatencyMs ?? 0;
+        document.getElementById('mCache').textContent =
+          Math.round((d.cacheHitRate ?? 0) * 100) + '%';
+      } catch (_) {}
+    }
+
+    function onKey(e) {
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault();
+        sendMsg();
+      }
+    }
+
+    function enableInput() {
+      document.getElementById('msgInput').disabled = false;
+      document.getElementById('sendBtn').disabled = false;
+      document.getElementById('msgInput').focus();
+    }
+
+    function setWsStatus(on, text) {
+      document.getElementById('wsDot').className = 'dot' + (on ? ' on' : '');
+      document.getElementById('wsStatus').textContent = text;
+    }
+
+    function addBubble(role, text) {
+      const wrap = document.createElement('div');
+      wrap.className = 'msg ' + role;
+      wrap.innerHTML = '<div class="bubble"></div>';
+      wrap.querySelector('.bubble').textContent = text;
+      document.getElementById('messages').appendChild(wrap);
+      scrollBottom();
+      return wrap;
+    }
+
+    function sysMsg(text) {
+      const wrap = document.createElement('div');
+      wrap.className = 'msg system';
+      wrap.innerHTML = '<div class="bubble"></div>';
+      wrap.querySelector('.bubble').textContent = text;
+      document.getElementById('messages').appendChild(wrap);
+      scrollBottom();
+    }
+
+    function clearChat() {
+      document.getElementById('messages').innerHTML = '';
+      sysMsg('Chat cleared (session kept).');
+    }
+
+    function scrollBottom() {
+      const el = document.getElementById('messages');
+      el.scrollTop = el.scrollHeight;
+    }
+
+    function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+  </script>
+</body>
+</html>

@@ -1,0 +1,66 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: ai-gateway-postgres
+    environment:
+      POSTGRES_USER: gateway
+      POSTGRES_PASSWORD: gateway_secret
+      POSTGRES_DB: ai_support_gateway
+    ports:
+      - "5434:5432"
+    volumes:
+      - ai_gateway_pg_data:/var/lib/postgresql/data
+      - ./db/migrations:/docker-entrypoint-initdb.d
+    networks:
+      - ai-gateway-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gateway -d ai_support_gateway"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: ai-gateway-redis
+    command: redis-server --save 60 1 --loglevel warning
+    ports:
+      - "6380:6379"
+    volumes:
+      - ai_gateway_redis_data:/data
+    networks:
+      - ai-gateway-net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ai-gateway-app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "3002:3002"
+    environment:
+      PORT: 3002
+      DATABASE_URL: postgresql://gateway:gateway_secret@postgres:5432/ai_support_gateway
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      LLM_PROVIDER: mock
+    networks:
+      - ai-gateway-net
+    restart: on-failure
+
+volumes:
+  ai_gateway_pg_data:
+  ai_gateway_redis_data:
+
+networks:
+  ai-gateway-net:
+    driver: bridge
